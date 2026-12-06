@@ -42,6 +42,9 @@ inline typename KDNode<T, Dim>::Ptr build_tree(const py::array_t<T> &points) {
     for (py::ssize_t j = 0; j < buf.shape[1]; ++j) {
       std::memcpy(&p[j], row + j * buf.strides[1], sizeof(T));
     }
+    if (!p.allFinite()) {
+      throw std::invalid_argument("Point coordinates must be finite");
+    }
     in.emplace_back(p);
   }
   return build_tree_impl<T, Dim>(in.begin(), in.end(), 0);
@@ -50,6 +53,9 @@ inline typename KDNode<T, Dim>::Ptr build_tree(const py::array_t<T> &points) {
 template <typename T, std::size_t Dim, class ExecutionPolicy = seq>
 inline auto k_nearest(const typename KDNode<T, Dim>::Ptr tree,
                       const py::EigenDRef<const Eigen::Vector<T, Dim>> query, std::size_t k) {
+  if (!query.allFinite()) {
+    throw std::invalid_argument("Query coordinates must be finite");
+  }
   if (!tree || k == 0) {
     return Eigen::Matrix<T, Eigen::Dynamic, Dim>(0, Dim);
   }
@@ -75,6 +81,9 @@ template <typename T, std::size_t Dim, class ExecutionPolicy = seq>
 inline auto v_k_nearest(const typename KDNode<T, Dim>::Ptr tree,
                         const py::EigenDRef<const Eigen::Matrix<T, Eigen::Dynamic, Dim>> queries,
                         std::size_t k) {
+  if (!queries.allFinite()) {
+    throw std::invalid_argument("Query coordinates must be finite");
+  }
   std::vector<Eigen::Matrix<T, Eigen::Dynamic, Dim>> ret;
   ret.resize(static_cast<std::size_t>(queries.rows()));
   const auto fn = [&tree, k](const auto &query) {
@@ -99,6 +108,9 @@ inline auto k_nearest_periodic(const typename KDNode<T, Dim>::Ptr tree,
                                const py::EigenDRef<const Eigen::Vector<T, Dim>> query,
                                const py::EigenDRef<const Box<T, Dim>> box, const size_t k) {
   validate_box<T, Dim>(box);
+  if (!query.allFinite()) {
+    throw std::invalid_argument("Query coordinates must be finite");
+  }
   const auto buf = k_nearest_periodic_impl<T, Dim>(tree, query, box, k);
   Eigen::Matrix<T, Eigen::Dynamic, Dim> ret(buf.size(), Dim);
   const auto fn = [](const typename BufferTrait<T, Dim>::ElementType &elem) {
@@ -117,6 +129,9 @@ v_k_nearest_periodic(const typename KDNode<T, Dim>::Ptr tree,
                      const py::EigenDRef<const Eigen::Matrix<T, Eigen::Dynamic, Dim>> queries,
                      const py::EigenDRef<const Box<T, Dim>> box, const size_t k) {
   validate_box<T, Dim>(box);
+  if (!queries.allFinite()) {
+    throw std::invalid_argument("Query coordinates must be finite");
+  }
   std::vector<Eigen::Matrix<T, Eigen::Dynamic, Dim>> ret;
   ret.resize(static_cast<std::size_t>(queries.rows()));
 
@@ -136,6 +151,9 @@ inline auto
 clamp2periodic_box(const py::EigenDRef<const Eigen::Matrix<T, Eigen::Dynamic, Dim>> points,
                    const py::EigenDRef<const Box<T, Dim>> box) {
   validate_box<T, Dim>(box);
+  if (!points.allFinite()) {
+    throw std::invalid_argument("Point coordinates must be finite");
+  }
   Eigen::Matrix<T, Eigen::Dynamic, Dim> ret(points.rows(), Dim);
   const auto fn = [&box](const Eigen::Vector<T, Dim> &point) {
     return clamp2periodic_box_impl<T, Dim>(point, box);
@@ -149,10 +167,10 @@ clamp2periodic_box(const py::EigenDRef<const Eigen::Matrix<T, Eigen::Dynamic, Di
 }
 
 template <typename T, std::size_t Dim, class ExecutionPolicy = seq>
-inline auto clamp2nearest(const py::EigenDRef<const Eigen::Matrix<T, Eigen::Dynamic, Dim>> points,
-                          const py::EigenDRef<const Eigen::Vector<T, Dim>> query,
-                          const py::EigenDRef<const Box<T, Dim>> box) {
-  validate_box<T, Dim>(box);
+inline auto clamp2nearest_points(
+    const py::EigenDRef<const Eigen::Matrix<T, Eigen::Dynamic, Dim>> points,
+    const py::EigenDRef<const Eigen::Vector<T, Dim>> query,
+    const py::EigenDRef<const Box<T, Dim>> box) {
   Eigen::Matrix<T, Eigen::Dynamic, Dim> ret(points.rows(), Dim);
   const auto fn = [&query, &box](const Eigen::Vector<T, Dim> &point) {
     return clamp2nearest_impl<T, Dim>(point, query, box);
@@ -165,13 +183,36 @@ inline auto clamp2nearest(const py::EigenDRef<const Eigen::Matrix<T, Eigen::Dyna
 }
 
 template <typename T, std::size_t Dim, class ExecutionPolicy = seq>
+inline auto clamp2nearest(const py::EigenDRef<const Eigen::Matrix<T, Eigen::Dynamic, Dim>> points,
+                          const py::EigenDRef<const Eigen::Vector<T, Dim>> query,
+                          const py::EigenDRef<const Box<T, Dim>> box) {
+  validate_box<T, Dim>(box);
+  if (!query.allFinite()) {
+    throw std::invalid_argument("Query coordinates must be finite");
+  }
+  if (!points.allFinite()) {
+    throw std::invalid_argument("Point coordinates must be finite");
+  }
+  return clamp2nearest_points<T, Dim, ExecutionPolicy>(points, query, box);
+}
+
+template <typename T, std::size_t Dim, class ExecutionPolicy = seq>
 inline auto v_clamp2nearest(const std::vector<Eigen::Matrix<T, Eigen::Dynamic, Dim>> &points_list,
                             const py::EigenDRef<const Eigen::Vector<T, Dim>> query,
                             const py::EigenDRef<const Box<T, Dim>> box) {
   validate_box<T, Dim>(box);
+  if (!query.allFinite()) {
+    throw std::invalid_argument("Query coordinates must be finite");
+  }
+  for (const auto &points : points_list) {
+    if (!points.allFinite()) {
+      throw std::invalid_argument("Point coordinates must be finite");
+    }
+  }
+
   std::vector<Eigen::Matrix<T, Eigen::Dynamic, Dim>> ret(points_list.size());
   const auto fn = [&query, &box](const auto &points) {
-    return clamp2nearest<T, Dim, ExecutionPolicy>(points, query, box);
+    return clamp2nearest_points<T, Dim, ExecutionPolicy>(points, query, box);
   };
 
   static const ExecutionPolicy policy{};

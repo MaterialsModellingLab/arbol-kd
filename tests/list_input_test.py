@@ -106,3 +106,37 @@ def test_periodic_operations_reject_invalid_box_widths(dimension, upper):
     for operation in operations:
         with pytest.raises(ValueError, match="Periodic box widths must be finite and positive"):
             operation()
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("bad_value", [float("nan"), float("inf"), -float("inf")])
+def test_operations_reject_nonfinite_coordinates(dimension, bad_value):
+    build_tree = akd.build_tree_2d if dimension == 2 else akd.build_tree_3d
+    query = [0] * dimension
+    invalid_query = [bad_value, *query[1:]]
+    points = [query]
+    invalid_points = [query, invalid_query]
+    box = [[0, 4]] * dimension
+    tree = build_tree(points)
+
+    point_operations = (
+        lambda: build_tree(invalid_points),
+        lambda: akd.clamp2periodic_box(invalid_points, box),
+        lambda: akd.clamp2nearest(invalid_points, query, box),
+        lambda: akd.v_clamp2nearest([points, invalid_points], query, box),
+    )
+    for operation in point_operations:
+        with pytest.raises(ValueError, match="Point coordinates must be finite"):
+            operation()
+
+    query_operations = (
+        lambda: akd.k_nearest(tree, invalid_query, 1),
+        lambda: akd.v_k_nearest(tree, invalid_points, 1),
+        lambda: akd.k_nearest_periodic(tree, invalid_query, box, 1),
+        lambda: akd.v_k_nearest_periodic(tree, invalid_points, box, 1),
+        lambda: akd.clamp2nearest(points, invalid_query, box),
+        lambda: akd.v_clamp2nearest([points], invalid_query, box),
+    )
+    for operation in query_operations:
+        with pytest.raises(ValueError, match="Query coordinates must be finite"):
+            operation()
