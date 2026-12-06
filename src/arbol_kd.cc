@@ -47,6 +47,10 @@ inline typename KDNode<T, Dim>::Ptr build_tree(const py::array_t<T> &points) {
 template <typename T, std::size_t Dim, class ExecutionPolicy = seq>
 inline auto k_nearest(const typename KDNode<T, Dim>::Ptr tree,
                       const py::EigenDRef<const Eigen::Vector<T, Dim>> query, std::size_t k) {
+  if (!tree || k == 0) {
+    return Eigen::Matrix<T, Eigen::Dynamic, Dim>(0, Dim);
+  }
+
   // Put root into the buffer to start the search
   typename BufferTrait<T, Dim>::Type buf;
   buf.emplace_back(tree, (tree->point - query).squaredNorm());
@@ -149,8 +153,7 @@ template <typename T, std::size_t Dim, class ExecutionPolicy = seq>
 inline auto v_clamp2nearest(const std::vector<Eigen::Matrix<T, Eigen::Dynamic, Dim>> &points_list,
                             const py::EigenDRef<const Eigen::Vector<T, Dim>> query,
                             const py::EigenDRef<const Box<T, Dim>> box) {
-  std::vector<Eigen::Matrix<T, Eigen::Dynamic, Dim>> ret{
-      points_list.size(), Eigen::Matrix<T, Eigen::Dynamic, Dim>(points_list[0].rows(), Dim)};
+  std::vector<Eigen::Matrix<T, Eigen::Dynamic, Dim>> ret(points_list.size());
   const auto fn = [&query, &box](const auto &points) {
     return clamp2nearest<T, Dim, ExecutionPolicy>(points, query, box);
   };
@@ -195,7 +198,7 @@ PYBIND11_MODULE(arbol_kd, m) {
   m.def("clamp2nearest", &arbol_kd::clamp2nearest<arbol_kd::f64, 2, arbol_kd::par_unseq>,
         py::arg("points"), py::arg("query"), py::arg("box"), py::return_value_policy::move);
   m.def("v_clamp2nearest", &arbol_kd::v_clamp2nearest<arbol_kd::f64, 2, arbol_kd::par_unseq>,
-        py::arg("points_list"), py::arg("queries"), py::arg("box"), py::return_value_policy::move);
+        py::arg("points_list"), py::arg("query"), py::arg("box"), py::return_value_policy::move);
 
   // Define the 3D KD-tree class
   py::class_<Tree3df64, Tree3df64::Ptr>(m, "KDNode3D")
@@ -224,5 +227,5 @@ PYBIND11_MODULE(arbol_kd, m) {
   m.def("clamp2nearest", &arbol_kd::clamp2nearest<arbol_kd::f64, 3, arbol_kd::par_unseq>,
         py::arg("points"), py::arg("query"), py::arg("box"), py::return_value_policy::move);
   m.def("v_clamp2nearest", &arbol_kd::v_clamp2nearest<arbol_kd::f64, 3, arbol_kd::par_unseq>,
-        py::arg("points_list"), py::arg("queries"), py::arg("box"), py::return_value_policy::move);
+        py::arg("points_list"), py::arg("query"), py::arg("box"), py::return_value_policy::move);
 }

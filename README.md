@@ -31,6 +31,10 @@ pip install git+https://github.com/m12watanabe1a/arbol-kd.git
 
 ## Usage
 
+Coordinate inputs such as points, queries, and periodic boxes accept NumPy arrays
+or Python lists of the same shape. Search and clamping return NumPy arrays, with
+batch operations returning a list of arrays.
+
 ```python
 import arbol_kd as akd
 import numpy as np
@@ -40,13 +44,13 @@ points = np.random.rand(10000, 3)
 tree = akd.build_tree_3d(points)
 
 # Query point
-query = np.array([0.5, 0.5, 0.5])
+query = [0.5, 0.5, 0.5]
 
 # Find k-nearest neighbors
 k_nearest = akd.k_nearest(tree, query, k=10)
 
 # Define a periodic box: shape (3, 2), columns are [min, max] for each axis
-box = np.array([[0, 1], [0, 1], [0, 1]])
+box = [[0, 1], [0, 1], [0, 1]]
 
 # Periodic k-nearest neighbor search
 k_nearest_pbc = akd.k_nearest_periodic(tree, query, box, k=10)
