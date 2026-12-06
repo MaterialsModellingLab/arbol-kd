@@ -33,7 +33,9 @@ pip install git+https://github.com/m12watanabe1a/arbol-kd.git
 
 Coordinate inputs such as points, queries, and periodic boxes accept NumPy arrays
 or Python lists of the same shape. Search and clamping return NumPy arrays, with
-batch operations returning a list of arrays.
+batch operations returning a list of arrays. Building a tree from `[]` returns
+`None`. Batch nearest-neighbor searches with `queries=[]` return `[]`. Periodic
+boxes must have a finite, positive width on every axis.
 
 ```python
 import arbol_kd as akd

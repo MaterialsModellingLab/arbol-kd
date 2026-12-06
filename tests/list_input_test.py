@@ -72,3 +72,37 @@ def test_v_clamp2nearest_accepts_empty_batch_and_query_keyword(dimension):
     actual = akd.v_clamp2nearest(points_list, query=query, box=box)
     for points, result in zip(points_list, actual, strict=True):
         np.testing.assert_array_equal(result, akd.clamp2nearest(points, query, box))
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_empty_lists_work_for_tree_construction_and_batch_search(dimension):
+    build_tree = akd.build_tree_2d if dimension == 2 else akd.build_tree_3d
+    box = [[0, 4]] * dimension
+
+    empty_tree = build_tree([])
+    assert empty_tree is None
+    for tree in (empty_tree, build_tree([[0] * dimension])):
+        assert akd.v_k_nearest(tree, [], 1) == []
+        assert akd.v_k_nearest_periodic(tree, [], box, 1) == []
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+@pytest.mark.parametrize("upper", [0, -1, float("inf"), float("nan")])
+def test_periodic_operations_reject_invalid_box_widths(dimension, upper):
+    build_tree = akd.build_tree_2d if dimension == 2 else akd.build_tree_3d
+    query = [0] * dimension
+    points = [query]
+    tree = build_tree(points)
+    box = [[0, upper], *([[0, 4]] * (dimension - 1))]
+
+    operations = (
+        lambda: akd.k_nearest_periodic(tree, query, box, 1),
+        lambda: akd.v_k_nearest_periodic(tree, points, box, 1),
+        lambda: akd.v_k_nearest_periodic(tree, [], box, 1),
+        lambda: akd.clamp2periodic_box(points, box),
+        lambda: akd.clamp2nearest(points, query, box),
+        lambda: akd.v_clamp2nearest([points], query, box),
+    )
+    for operation in operations:
+        with pytest.raises(ValueError, match="Periodic box widths must be finite and positive"):
+            operation()

@@ -25,6 +25,9 @@ namespace arbol_kd {
 template <typename T, std::size_t Dim>
 inline typename KDNode<T, Dim>::Ptr build_tree(const py::array_t<T> &points) {
   const auto &buf = points.request();
+  if (buf.ndim == 1 && buf.shape[0] == 0) {
+    return nullptr;
+  }
   if (buf.ndim != 2 || buf.shape[1] != Dim) {
     throw std::invalid_argument("Expected shape (N, " + std::to_string(Dim) + ")");
   }
@@ -83,10 +86,19 @@ inline auto v_k_nearest(const typename KDNode<T, Dim>::Ptr tree,
   return ret;
 }
 
+template <typename T, std::size_t Dim>
+void validate_box(const py::EigenDRef<const Box<T, Dim>> &box) {
+  const auto widths = box.col(1) - box.col(0);
+  if (!widths.allFinite() || (widths.array() <= T{0}).any()) {
+    throw std::invalid_argument("Periodic box widths must be finite and positive");
+  }
+}
+
 template <typename T, std::size_t Dim, class ExecutionPolicy = seq>
 inline auto k_nearest_periodic(const typename KDNode<T, Dim>::Ptr tree,
                                const py::EigenDRef<const Eigen::Vector<T, Dim>> query,
                                const py::EigenDRef<const Box<T, Dim>> box, const size_t k) {
+  validate_box<T, Dim>(box);
   const auto buf = k_nearest_periodic_impl<T, Dim>(tree, query, box, k);
   Eigen::Matrix<T, Eigen::Dynamic, Dim> ret(buf.size(), Dim);
   const auto fn = [](const typename BufferTrait<T, Dim>::ElementType &elem) {
@@ -104,6 +116,7 @@ inline auto
 v_k_nearest_periodic(const typename KDNode<T, Dim>::Ptr tree,
                      const py::EigenDRef<const Eigen::Matrix<T, Eigen::Dynamic, Dim>> queries,
                      const py::EigenDRef<const Box<T, Dim>> box, const size_t k) {
+  validate_box<T, Dim>(box);
   std::vector<Eigen::Matrix<T, Eigen::Dynamic, Dim>> ret;
   ret.resize(static_cast<std::size_t>(queries.rows()));
 
@@ -122,6 +135,7 @@ template <typename T, std::size_t Dim, class ExecutionPolicy = seq>
 inline auto
 clamp2periodic_box(const py::EigenDRef<const Eigen::Matrix<T, Eigen::Dynamic, Dim>> points,
                    const py::EigenDRef<const Box<T, Dim>> box) {
+  validate_box<T, Dim>(box);
   Eigen::Matrix<T, Eigen::Dynamic, Dim> ret(points.rows(), Dim);
   const auto fn = [&box](const Eigen::Vector<T, Dim> &point) {
     return clamp2periodic_box_impl<T, Dim>(point, box);
@@ -138,6 +152,7 @@ template <typename T, std::size_t Dim, class ExecutionPolicy = seq>
 inline auto clamp2nearest(const py::EigenDRef<const Eigen::Matrix<T, Eigen::Dynamic, Dim>> points,
                           const py::EigenDRef<const Eigen::Vector<T, Dim>> query,
                           const py::EigenDRef<const Box<T, Dim>> box) {
+  validate_box<T, Dim>(box);
   Eigen::Matrix<T, Eigen::Dynamic, Dim> ret(points.rows(), Dim);
   const auto fn = [&query, &box](const Eigen::Vector<T, Dim> &point) {
     return clamp2nearest_impl<T, Dim>(point, query, box);
@@ -153,6 +168,7 @@ template <typename T, std::size_t Dim, class ExecutionPolicy = seq>
 inline auto v_clamp2nearest(const std::vector<Eigen::Matrix<T, Eigen::Dynamic, Dim>> &points_list,
                             const py::EigenDRef<const Eigen::Vector<T, Dim>> query,
                             const py::EigenDRef<const Box<T, Dim>> box) {
+  validate_box<T, Dim>(box);
   std::vector<Eigen::Matrix<T, Eigen::Dynamic, Dim>> ret(points_list.size());
   const auto fn = [&query, &box](const auto &points) {
     return clamp2nearest<T, Dim, ExecutionPolicy>(points, query, box);
@@ -162,6 +178,30 @@ inline auto v_clamp2nearest(const std::vector<Eigen::Matrix<T, Eigen::Dynamic, D
   std::transform(policy, points_list.begin(), points_list.end(), ret.begin(), fn);
 
   return ret;
+}
+template <typename T, std::size_t Dim>
+auto empty_queries(const py::array_t<T> &queries) {
+  if (queries.ndim() != 1 || queries.shape(0) != 0) {
+    throw std::invalid_argument("Expected query shape (N, " + std::to_string(Dim) + ")");
+  }
+  return std::vector<Eigen::Matrix<T, Eigen::Dynamic, Dim>>{};
+}
+
+template <typename T, std::size_t Dim>
+void bind_empty_batch_overloads(py::module_ &m) {
+  using Tree = typename KDNode<T, Dim>::Ptr;
+  m.def("v_k_nearest",
+        [](const Tree &, const py::array_t<T> &queries, std::size_t) {
+          return empty_queries<T, Dim>(queries);
+        },
+        py::arg("tree"), py::arg("queries"), py::arg("k"));
+  m.def("v_k_nearest_periodic",
+        [](const Tree &, const py::array_t<T> &queries,
+           const py::EigenDRef<const Box<T, Dim>> &box, std::size_t) {
+          validate_box<T, Dim>(box);
+          return empty_queries<T, Dim>(queries);
+        },
+        py::arg("tree"), py::arg("queries"), py::arg("box"), py::arg("k"));
 }
 } // namespace arbol_kd
 
@@ -228,4 +268,8 @@ PYBIND11_MODULE(arbol_kd, m) {
         py::arg("points"), py::arg("query"), py::arg("box"), py::return_value_policy::move);
   m.def("v_clamp2nearest", &arbol_kd::v_clamp2nearest<arbol_kd::f64, 3, arbol_kd::par_unseq>,
         py::arg("points_list"), py::arg("query"), py::arg("box"), py::return_value_policy::move);
+
+  // Try the dimensioned Eigen overloads before accepting a bare empty batch.
+  arbol_kd::bind_empty_batch_overloads<arbol_kd::f64, 2>(m);
+  arbol_kd::bind_empty_batch_overloads<arbol_kd::f64, 3>(m);
 }
