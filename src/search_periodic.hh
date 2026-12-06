@@ -7,9 +7,10 @@
 #define ARBOL_KD_SEARCH_PERIODIC_HH
 
 #include "kd_node.hh"
-#include "search.hh"
 #include "trait.hh"
-#include "type.hh"
+
+#include <algorithm>
+#include <limits>
 
 #include <Eigen/Core>
 
@@ -76,61 +77,63 @@ inline typename KDNode<T, Dim>::Type clamp2nearest_impl(const typename KDNode<T,
   return query + delta;
 }
 
-/**
- * @brief Get the relevant images of a point in a periodic box. In case of a 2D box, this
- *  will return the point itself and its 8 images (including the original point). In case
- *  of a 3D box, this will return the point itself and its 26 images (including the original
- *  point).
- *
- * @tparam T Type of the point coordinates (e.g., float, double)
- * @tparam Dim Dimension of the point (e.g., 2D, 3D)
- * @param point point for which to get the relevant images
- * @param box periodic box defined by two corners (min and max)
- * @return std::vector<typename KDNode<T, Dim>::Type> A vector of relevant images of the point.
- */
 template <typename T, size_t Dim>
-inline auto get_relevant_impl(const typename KDNode<T, Dim>::Type &point, const Box<T, Dim> &box) {
-  const auto &box_len = box.col(1) - box.col(0);
-  const auto &real_point = clamp2periodic_box_impl<T, Dim>(point, box);
-  std::vector<typename KDNode<T, Dim>::Type> images;
-  images.reserve(static_cast<size_t>(std::pow(3, Dim)));
-  images.emplace_back(real_point);
-  for (i64 i = 0; i < Dim; ++i) {
-    auto disp = Eigen::Vector<T, Dim>::Zero().eval();
-    disp[i] = box_len[i];
-    for (auto &image : images) {
-      images.emplace_back(image + disp);
-      images.emplace_back(image - disp);
-    }
+inline T periodic_subtree_distance_sq(const KDNode<T, Dim> *node,
+                                      const typename KDNode<T, Dim>::Type &query,
+                                      const typename KDNode<T, Dim>::Type &box_len) {
+  if (!node) {
+    return std::numeric_limits<T>::infinity();
   }
-  return images;
+
+  // The nearest image of the interval center gives the nearest image of the
+  // interval itself. Intervals spanning a full period have zero lower bound.
+  const auto half_width = ((node->upper - node->lower) * T{0.5}).eval();
+  const auto delta = (node->lower + half_width - query).eval();
+  const auto wrapped = delta.array() - (delta.array() / box_len.array()).round() * box_len.array();
+  return (wrapped.abs() - half_width.array()).max(T{0}).matrix().squaredNorm();
 }
 
-/**
- * @brief Perform a k-nearest neighbor search in a periodic space.
- *
- * @tparam T Type of the point coordinates (e.g., float, double)
- * @tparam Dim  Dimension of the point (e.g., 2D, 3D)
- * @param tree The KD-tree to search in.
- * @param query The query point for which to find the k-nearest neighbors.
- * @param box The periodic box defined by two corners (min and max).
- * @param k Number of nearest neighbors to find.
- * @return BufferTrait<T, Dim>::Type A buffer containing the k-nearest neighbors found in the
- * periodic space.
- */
-template <typename T, size_t Dim, class ExecutionPolicy = seq>
-inline auto k_nearest_periodic_impl(const typename KDNode<T, Dim>::Ptr &tree,
-                                    const typename KDNode<T, Dim>::Type &query,
-                                    const Box<T, Dim> &box, const size_t k) {
-  // Put root into the buffer to start the search
-  typename BufferTrait<T, Dim>::Type buf;
-  buf.emplace_back(tree, (tree->point - query).squaredNorm());
-
-  for (const auto &phantom_query : get_relevant_impl<T, Dim>(query, box)) {
-    // Perform the search for each phantom query
-    node_query_impl<T, Dim, ExecutionPolicy>(tree, phantom_query, 0, k, buf);
+template <typename T, size_t Dim>
+void search_periodic_subtree(const typename KDNode<T, Dim>::Ptr &node,
+                             const typename KDNode<T, Dim>::Type &query, const Box<T, Dim> &box,
+                             const typename KDNode<T, Dim>::Type &box_len, size_t k,
+                             typename BufferTrait<T, Dim>::Type &buf) {
+  const auto distance_sq = img_dist_impl<T, Dim>(node->point, query, box).squaredNorm();
+  if (buf.size() < k || distance_sq < buf.back().second) {
+    const auto position =
+        std::upper_bound(buf.begin(), buf.end(), distance_sq,
+                         [](T distance, const auto &entry) { return distance < entry.second; });
+    buf.emplace(position, node, distance_sq);
+    if (buf.size() > k) {
+      buf.pop_back();
+    }
   }
 
+  auto near_child = &node->left;
+  auto far_child = &node->right;
+  auto near_distance = periodic_subtree_distance_sq<T, Dim>(near_child->get(), query, box_len);
+  auto far_distance = periodic_subtree_distance_sq<T, Dim>(far_child->get(), query, box_len);
+  if (far_distance < near_distance) {
+    std::swap(near_child, far_child);
+    std::swap(near_distance, far_distance);
+  }
+  if (*near_child && (buf.size() < k || near_distance <= buf.back().second)) {
+    search_periodic_subtree<T, Dim>(*near_child, query, box, box_len, k, buf);
+  }
+  if (*far_child && (buf.size() < k || far_distance <= buf.back().second)) {
+    search_periodic_subtree<T, Dim>(*far_child, query, box, box_len, k, buf);
+  }
+}
+
+template <typename T, size_t Dim>
+inline auto k_nearest_periodic_impl(const typename KDNode<T, Dim>::Ptr &tree,
+                                    const typename KDNode<T, Dim>::Type &query,
+                                    const Box<T, Dim> &box, size_t k) {
+  typename BufferTrait<T, Dim>::Type buf;
+  if (tree && k != 0) {
+    const typename KDNode<T, Dim>::Type box_len = box.col(1) - box.col(0);
+    search_periodic_subtree<T, Dim>(tree, query, box, box_len, k, buf);
+  }
   return buf;
 }
 } // namespace arbol_kd

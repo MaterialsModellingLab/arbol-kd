@@ -10,6 +10,7 @@
 #include "search_periodic.hh"
 #include "type.hh"
 
+#include <cstring>
 #include <stdexcept>
 
 #include <Eigen/Core>
@@ -28,13 +29,16 @@ inline typename KDNode<T, Dim>::Ptr build_tree(const py::array_t<T> &points) {
     throw std::invalid_argument("Expected shape (N, " + std::to_string(Dim) + ")");
   }
   const std::size_t N = buf.shape[0];
-  const T *const ptr = static_cast<const T *>(buf.ptr);
+  const auto *data = static_cast<const char *>(buf.ptr);
 
   std::vector<typename KDNode<T, Dim>::Type> in;
   in.reserve(N);
-  for (std::size_t i = 0; i < N; ++i) {
+  for (py::ssize_t i = 0; i < buf.shape[0]; ++i) {
     typename KDNode<T, Dim>::Type p;
-    std::copy(ptr + i * Dim, ptr + (i + 1) * Dim, p.begin());
+    const auto *row = data + i * buf.strides[0];
+    for (py::ssize_t j = 0; j < buf.shape[1]; ++j) {
+      std::memcpy(&p[j], row + j * buf.strides[1], sizeof(T));
+    }
     in.emplace_back(p);
   }
   return build_tree_impl<T, Dim>(in.begin(), in.end(), 0);
@@ -79,7 +83,7 @@ template <typename T, std::size_t Dim, class ExecutionPolicy = seq>
 inline auto k_nearest_periodic(const typename KDNode<T, Dim>::Ptr tree,
                                const py::EigenDRef<const Eigen::Vector<T, Dim>> query,
                                const py::EigenDRef<const Box<T, Dim>> box, const size_t k) {
-  const auto buf = k_nearest_periodic_impl<T, Dim, ExecutionPolicy>(tree, query, box, k);
+  const auto buf = k_nearest_periodic_impl<T, Dim>(tree, query, box, k);
   Eigen::Matrix<T, Eigen::Dynamic, Dim> ret(buf.size(), Dim);
   const auto fn = [](const typename BufferTrait<T, Dim>::ElementType &elem) {
     return elem.first->point;
