@@ -120,5 +120,25 @@ def test_clamp2nearest_3d():
     assert np.allclose(actual, expect), f"Expected {expect}, got {actual}"
 
 
+def test_k_nearest_periodic_orders_by_minimum_image_distance():
+    tree = akd.build_tree_2d(np.array([[0.2, 0.5], [0.9, 0.5]]))
+    query = np.array([0.01, 0.5])
+    box = np.array([[0.0, 1.0], [0.0, 1.0]])
+
+    actual = akd.k_nearest_periodic(tree, query, box, k=2)
+
+    np.testing.assert_array_equal(actual, [[0.9, 0.5], [0.2, 0.5]])
+
+
+def test_k_nearest_periodic_finds_point_multiple_box_lengths_away():
+    tree = akd.build_tree_2d(np.array([[0.3, 0.5], [2.01, 0.5]]))
+    query = np.array([0.01, 0.5])
+    box = np.array([[0.0, 1.0], [0.0, 1.0]])
+
+    actual = akd.k_nearest_periodic(tree, query, box, k=1)
+
+    np.testing.assert_array_equal(actual, [[2.01, 0.5]])
+
+
 if __name__ == "__main__":
     pytest.main([__file__])

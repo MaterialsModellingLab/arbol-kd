@@ -14,7 +14,9 @@ template <typename T, std::size_t Dim>
 struct KDNode {
   using Ptr = std::shared_ptr<KDNode>;
   using Type = Eigen::Vector<T, Dim>;
-  Type point;
+  Type point = Type::Zero();
+  Type lower = Type::Zero();
+  Type upper = Type::Zero();
   KDNode::Ptr left, right;
 };
 } // namespace arbol_kd

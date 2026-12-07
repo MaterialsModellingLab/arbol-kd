@@ -76,5 +76,18 @@ def test_k_nearest_3d():
     assert np.allclose(actual, expect), f"Expected {expect}, got {actual}"
 
 
+@pytest.mark.parametrize("layout", ["row_slice", "fortran"])
+def test_build_tree_2d_preserves_non_c_contiguous_points(layout):
+    source = np.array([[0.0, 1.0], [20.0, 21.0], [4.0, 5.0], [30.0, 31.0]])
+    points = source[::2]
+    if layout == "fortran":
+        points = np.asfortranarray(points)
+
+    tree = akd.build_tree_2d(points)
+    actual = akd.k_nearest(tree, np.array([4.0, 5.0]), k=1)
+
+    np.testing.assert_array_equal(actual, [[4.0, 5.0]])
+
+
 if __name__ == "__main__":
     pytest.main([__file__])

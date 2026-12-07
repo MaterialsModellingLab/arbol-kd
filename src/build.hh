@@ -32,6 +32,14 @@ typename KDNode<T, Dim>::Ptr build_tree_impl(const Iterator &begin, const Iterat
 
   node->left = build_tree_impl<T, Dim>(begin, mid, next_depth);
   node->right = build_tree_impl<T, Dim>(std::next(mid), end, next_depth);
+  node->lower = node->point;
+  node->upper = node->point;
+  for (const auto *child : {node->left.get(), node->right.get()}) {
+    if (child) {
+      node->lower = node->lower.cwiseMin(child->lower);
+      node->upper = node->upper.cwiseMax(child->upper);
+    }
+  }
   return node;
 }
 } // namespace arbol_kd
