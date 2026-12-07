@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-Version information for the arbol_kd package.
+Version information for the arbol-kd distribution.
 """
 
 from importlib.metadata import version
 
-__version__ = version("arbol_kd")
+__version__ = version("arbol-kd")

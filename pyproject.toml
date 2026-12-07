@@ -3,7 +3,7 @@ requires = ["setuptools>=42", "setuptools_scm", "wheel", "ninja", "cmake>=3.27"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "arbol_kd"
+name = "arbol-kd"
 dynamic = ["version"]
 description = "A Python package for KD-trees with an emphasis on performance and usability."
 readme = "README.md"
