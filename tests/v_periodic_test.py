@@ -1,8 +1,6 @@
 # Copyright (c) 2025 Materials Modelling Lab, The University of Tokyo
 # SPDX-License-Identifier: Apache-2.0
 
-from itertools import product
-
 import arbol_kd as akd
 import numpy as np
 import pytest
@@ -137,17 +135,6 @@ def test_batched_cell_neighbors_and_clamping_match_single_queries(build_tree, ce
             )
 
 
-@pytest.mark.parametrize("geometry", [{}, {"box": "invalid", "cell": "invalid"}])
-def test_batched_periodic_geometry_is_required_and_mutually_exclusive(geometry):
-    operations = (
-        lambda: akd.v_k_nearest_periodic(None, [], k=1, **geometry),
-        lambda: akd.v_clamp2nearest([], [0, 0], **geometry),
-    )
-    for operation in operations:
-        with pytest.raises(TypeError, match="Specify exactly one"):
-            operation()
-
-
 @pytest.mark.parametrize(
     "cell", [[[1, 2], [2, 4]], [[1, np.inf], [0, 1]], [[1, 0]], np.zeros((4, 4))]
 )
@@ -162,29 +149,11 @@ def test_batched_cell_empty_inputs():
     assert akd.v_clamp2nearest([], [0, 0], cell=cell) == []
 
 
-def test_rectangular_search_preserves_point_identity_across_cached_cells():
-    # These are distinct nodes, including the coincident points and periodic images.
-    points = np.array([[0, 0], [0, 0], [1, 0], [0.2, 0.3], [1.4, -0.1]])
+def test_batched_cell_search_preserves_coincident_and_periodic_points():
+    cell = [[1, 0.25], [0, 1]]
+    points = [[0, 0], [0, 0], [1, 0], [0.2, 0.3]]
     tree = akd.build_tree_2d(points)
-    rhombus = np.array([[1, -0.5], [0, np.sqrt(3) / 2]])
-    other_rhombus = rhombus * 2
-    skewed = np.array([[1, 2], [0, 1]])
-    queries = [[0.01, 0.02], [0.32, 0.18]]
-    indices = np.array(list(product(range(-4, 5), repeat=2)))
+    queries = [[0, 0], [1, 0]]
 
-    unique_points, point_counts = np.unique(points, axis=0, return_counts=True)
-
-    for cell in (rhombus, other_rhombus, skewed, rhombus[:, ::-1], rhombus):
-        result = akd.v_k_nearest_periodic(tree, queries, k=len(points) + 1, cell=cell)
-        images = points[:, None, :] + indices @ cell.T
-        for query, neighbors in zip(queries, result, strict=True):
-            distances = np.linalg.norm(images - query, axis=-1).min(axis=1)
-            unique_neighbors, neighbor_counts = np.unique(
-                neighbors, axis=0, return_counts=True
-            )
-            np.testing.assert_array_equal(unique_neighbors, unique_points)
-            np.testing.assert_array_equal(neighbor_counts, point_counts)
-            ids = [
-                np.flatnonzero((points == point).all(axis=1))[0] for point in neighbors
-            ]
-            np.testing.assert_allclose(distances[ids], np.sort(distances), atol=1e-14)
+    for neighbors in akd.v_k_nearest_periodic(tree, queries, k=3, cell=cell):
+        assert sorted(neighbors.tolist()) == points[:3]

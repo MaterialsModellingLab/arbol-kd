@@ -7,6 +7,7 @@
 #define ARBOL_KD_SEARCH_PERIODIC_BOX_HH
 
 #include "kd_node.hh"
+#include "periodic_remainder.hh"
 #include "trait.hh"
 
 #include <algorithm>
@@ -33,9 +34,11 @@ inline typename KDNode<T, Dim>::Type
 periodic_box_displacement(const typename KDNode<T, Dim>::Type &p1,
                           const typename KDNode<T, Dim>::Type &p2,
                           const Box<T, Dim> &box) {
-  const auto &delta = p1 - p2;
-  const auto &box_len = box.col(1) - box.col(0);
-  return delta - (((delta).array() / box_len.array()).round().array() * box_len.array()).matrix();
+  typename KDNode<T, Dim>::Type delta;
+  for (Eigen::Index axis = 0; axis < Dim; ++axis) {
+    delta[axis] = nearest_periodic_remainder(p1[axis], p2[axis], box(axis, 1) - box(axis, 0));
+  }
+  return delta;
 }
 
 /**
@@ -50,14 +53,13 @@ periodic_box_displacement(const typename KDNode<T, Dim>::Type &p1,
 template <typename T, size_t Dim>
 inline typename KDNode<T, Dim>::Type
 clamp2periodic_box_impl(const typename KDNode<T, Dim>::Type &point, const Box<T, Dim> &box) {
-
-  const auto &box_min = box.col(0);
-  const auto &box_len = box.col(1) - box.col(0);
-  const auto &mapped =
-      point.array() -
-      (((point - box_min).array() / box_len.array()).array().floor().array() * box_len.array())
-          .array();
-  return mapped;
+  typename KDNode<T, Dim>::Type wrapped;
+  for (Eigen::Index axis = 0; axis < Dim; ++axis) {
+    const T lower = box(axis, 0);
+    const T upper = box(axis, 1);
+    wrapped[axis] = wrap_periodic_coordinate(point[axis], lower, upper, upper - lower);
+  }
+  return wrapped;
 }
 
 /**
@@ -75,8 +77,8 @@ inline typename KDNode<T, Dim>::Type
 clamp2nearest_box_impl(const typename KDNode<T, Dim>::Type &point,
                        const typename KDNode<T, Dim>::Type &query,
                        const Box<T, Dim> &box) {
-  const auto &delta = periodic_box_displacement<T, Dim>(point, query, box);
-  return query + delta;
+  const auto delta = periodic_box_displacement<T, Dim>(point, query, box);
+  return ((point - query).array() == delta.array()).select(point, query + delta);
 }
 
 template <typename T, size_t Dim>
@@ -87,12 +89,18 @@ inline T periodic_box_subtree_distance_sq(const KDNode<T, Dim> *node,
     return std::numeric_limits<T>::infinity();
   }
 
-  // The nearest image of the interval center gives the nearest image of the
-  // interval itself. Intervals spanning a full period have zero lower bound.
-  const auto half_width = ((node->upper - node->lower) * T{0.5}).eval();
-  const auto delta = (node->lower + half_width - query).eval();
-  const auto wrapped = delta.array() - (delta.array() / box_len.array()).round() * box_len.array();
-  return (wrapped.abs() - half_width.array()).max(T{0}).matrix().squaredNorm();
+  // Measure from the lower endpoint so constructing a large absolute
+  // midpoint cannot round away a small interval width.
+  typename KDNode<T, Dim>::Type outside;
+  for (Eigen::Index axis = 0; axis < Dim; ++axis) {
+    const T period = box_len[axis];
+    const T width = node->upper[axis] - node->lower[axis];
+    const T offset = nearest_periodic_remainder(query[axis], node->lower[axis], period);
+    const T distance = offset >= T{0} ? offset - width
+                                     : std::min(-offset, (period - width) + offset);
+    outside[axis] = std::max(T{0}, distance);
+  }
+  return outside.squaredNorm();
 }
 
 template <typename T, size_t Dim>

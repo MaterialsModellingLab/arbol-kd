@@ -71,10 +71,8 @@ and nearest-image functions (`clamp2nearest`, `v_clamp2nearest`) require
 exactly one of `box` or `cell`. Search results contain the stored coordinates,
 ordered by the Euclidean distance to each point's nearest periodic image.
 
-Orthogonal cells use one periodic box query. Hexagonal cells use two periodic
-queries in a rectangular supercell. Cell searches build a tree of wrapped
-points on first use and reuse it for the same cell matrix. Each tree retains
-one cached copy.
+Cell searches evaluate the nearest image of every stored point for each query.
+The `box` argument uses KD-tree pruning for axis-aligned rectangular boxes.
 
 ```python
 # Hexagonal cell with a 120-degree angle between the first two lattice vectors
