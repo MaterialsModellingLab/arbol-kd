@@ -3,6 +3,7 @@
 
 import arbol_kd as akd
 import numpy as np
+import pytest
 
 
 def test_v_k_nearest_periodic_2d():
@@ -97,3 +98,62 @@ def test_v_clamp2nearest_3d():
         [[3.0, 3.0, 3.0], [1.1, 1.1, 1.1], [2.1, 2.1, 2.1], [1.0, 1.0, 1.0]],
     ]
     assert np.allclose(actual, expect), f"Expected {expect}, got {actual}"
+
+
+@pytest.mark.parametrize(
+    ("build_tree", "cell"),
+    [
+        (akd.build_tree_2d, np.array([[1, 8], [0, 1]])),
+        (
+            akd.build_tree_3d,
+            np.array([[1, -0.5, 0], [0, np.sqrt(3) / 2, 0], [0, 0, 1.6]]),
+        ),
+    ],
+)
+def test_batched_cell_neighbors_and_clamping_match_single_queries(build_tree, cell):
+    rng = np.random.default_rng(850)
+    dimension = len(cell)
+    points = rng.random((24, dimension)) @ cell.T
+    queries = rng.random((4, dimension)) @ cell.T
+    queries[1] += cell @ np.arange(8, 8 + dimension)
+    points[0] -= cell @ np.arange(4, 4 + dimension)
+    tree = build_tree(points)
+
+    for query, neighbors in zip(
+        queries, akd.v_k_nearest_periodic(tree, queries, k=8, cell=cell), strict=True
+    ):
+        np.testing.assert_array_equal(
+            neighbors, akd.k_nearest_periodic(tree, query, k=8, cell=cell)
+        )
+        for points_batch, images in zip(
+            [points[:6], points[6:]],
+            akd.v_clamp2nearest([points[:6], points[6:]], query, cell=cell),
+            strict=True,
+        ):
+            np.testing.assert_allclose(
+                images, akd.clamp2nearest(points_batch, query, cell=cell), atol=1e-12
+            )
+
+
+@pytest.mark.parametrize(
+    "cell", [[[1, 2], [2, 4]], [[1, np.inf], [0, 1]], [[1, 0]], np.zeros((4, 4))]
+)
+def test_invalid_cell_is_rejected_even_with_empty_inputs(cell):
+    with pytest.raises(ValueError, match="cell"):
+        akd.v_k_nearest_periodic(None, [], k=1, cell=cell)
+
+
+def test_batched_cell_empty_inputs():
+    cell = [[1, 0.5], [0, 1]]
+    assert akd.v_k_nearest_periodic(None, [], k=2, cell=cell) == []
+    assert akd.v_clamp2nearest([], [0, 0], cell=cell) == []
+
+
+def test_batched_cell_search_preserves_coincident_and_periodic_points():
+    cell = [[1, 0.25], [0, 1]]
+    points = [[0, 0], [0, 0], [1, 0], [0.2, 0.3]]
+    tree = akd.build_tree_2d(points)
+    queries = [[0, 0], [1, 0]]
+
+    for neighbors in akd.v_k_nearest_periodic(tree, queries, k=3, cell=cell):
+        assert sorted(neighbors.tolist()) == points[:3]

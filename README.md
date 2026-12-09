@@ -62,5 +62,30 @@ k_nearest_pbc = akd.k_nearest_periodic(tree, query, box, k=10)
 clamped_points = akd.clamp2periodic_box(points, box)
 ```
 
+### Skewed periodic cells
+
+Pass a square `cell` matrix with the lattice vectors as **columns** in
+Cartesian coordinates. The matrix must have finite, linearly independent
+vectors. The search functions (`k_nearest_periodic`, `v_k_nearest_periodic`)
+and nearest-image functions (`clamp2nearest`, `v_clamp2nearest`) require
+exactly one of `box` or `cell`. Search results contain the stored coordinates,
+ordered by the Euclidean distance to each point's nearest periodic image.
+
+Cell searches evaluate the nearest image of every stored point for each query.
+The `box` argument uses KD-tree pruning for axis-aligned rectangular boxes.
+
+```python
+# Hexagonal cell with a 120-degree angle between the first two lattice vectors
+cell = [[1.0, -0.5, 0.0], [0.0, np.sqrt(3) / 2, 0.0], [0.0, 0.0, 1.6]]
+neighbors = akd.k_nearest_periodic(tree, query, k=10, cell=cell)
+nearest_images = akd.clamp2nearest(neighbors, query, cell=cell)
+
+# Wrap points into the cell with fractional coordinates in [0, 1).
+wrapped = akd.clamp2periodic_cell(points, cell=cell, origin=[0, 0, 0])
+```
+
+`origin` defaults to the Cartesian zero vector. It sets the location of the
+fundamental cell for wrapping.
+
 ## Benchmark
 ![Benchmark Results](./media/bench_k_nearest.svg)
