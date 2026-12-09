@@ -11,6 +11,12 @@
 #include <cassert>
 
 namespace arbol_kd {
+template <typename T, std::size_t Dim>
+struct BuildPoint {
+  typename KDNode<T, Dim>::Type point;
+  const KDNode<T, Dim> *source = nullptr;
+};
+
 template <typename T, std::size_t Dim, typename Iterator>
 typename KDNode<T, Dim>::Ptr build_tree_impl(const Iterator &begin, const Iterator &end,
                                              const size_t depth) {
@@ -20,7 +26,7 @@ typename KDNode<T, Dim>::Ptr build_tree_impl(const Iterator &begin, const Iterat
   assert(std::distance(begin, end) > 0);
 
   // Sort the points based on the current depth
-  const auto &sort_fn = [depth](const auto &a, const auto &b) { return (a[depth] < b[depth]); };
+  const auto &sort_fn = [depth](const auto &a, const auto &b) { return a.point[depth] < b.point[depth]; };
   const auto &mid_dist = std::distance(begin, end) * 0.5;
   std::nth_element(begin, begin + mid_dist, end, sort_fn);
   const auto next_depth{(depth + 1) % Dim};
@@ -28,7 +34,8 @@ typename KDNode<T, Dim>::Ptr build_tree_impl(const Iterator &begin, const Iterat
   const auto mid{std::next(begin, mid_dist)};
 
   auto node = std::make_shared<KDNode<T, Dim>>();
-  node->point = *mid;
+  node->point = mid->point;
+  node->source = mid->source;
 
   node->left = build_tree_impl<T, Dim>(begin, mid, next_depth);
   node->right = build_tree_impl<T, Dim>(std::next(mid), end, next_depth);

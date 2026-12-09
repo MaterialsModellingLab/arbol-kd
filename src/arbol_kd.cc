@@ -7,7 +7,8 @@
 #include "paralib.hh"
 #include "repr.hh"
 #include "search.hh"
-#include "search_periodic.hh"
+#include "search_periodic_box.hh"
+#include "search_periodic_cell.hh"
 #include "type.hh"
 
 #include <cstring>
@@ -34,7 +35,7 @@ inline typename KDNode<T, Dim>::Ptr build_tree(const py::array_t<T> &points) {
   const std::size_t N = buf.shape[0];
   const auto *data = static_cast<const char *>(buf.ptr);
 
-  std::vector<typename KDNode<T, Dim>::Type> in;
+  std::vector<BuildPoint<T, Dim>> in;
   in.reserve(N);
   for (py::ssize_t i = 0; i < buf.shape[0]; ++i) {
     typename KDNode<T, Dim>::Type p;
@@ -45,7 +46,7 @@ inline typename KDNode<T, Dim>::Ptr build_tree(const py::array_t<T> &points) {
     if (!p.allFinite()) {
       throw std::invalid_argument("Point coordinates must be finite");
     }
-    in.emplace_back(p);
+    in.push_back({p});
   }
   return build_tree_impl<T, Dim>(in.begin(), in.end(), 0);
 }
@@ -111,7 +112,7 @@ inline auto k_nearest_periodic(const typename KDNode<T, Dim>::Ptr tree,
   if (!query.allFinite()) {
     throw std::invalid_argument("Query coordinates must be finite");
   }
-  const auto buf = k_nearest_periodic_impl<T, Dim>(tree, query, box, k);
+  const auto buf = k_nearest_periodic_box_impl<T, Dim>(tree, query, box, k);
   Eigen::Matrix<T, Eigen::Dynamic, Dim> ret(buf.size(), Dim);
   const auto fn = [](const typename BufferTrait<T, Dim>::ElementType &elem) {
     return elem.first->point;
@@ -173,7 +174,7 @@ inline auto clamp2nearest_points(
     const py::EigenDRef<const Box<T, Dim>> box) {
   Eigen::Matrix<T, Eigen::Dynamic, Dim> ret(points.rows(), Dim);
   const auto fn = [&query, &box](const Eigen::Vector<T, Dim> &point) {
-    return clamp2nearest_impl<T, Dim>(point, query, box);
+    return clamp2nearest_box_impl<T, Dim>(point, query, box);
   };
 
   static const ExecutionPolicy policy{};
@@ -220,6 +221,94 @@ inline auto v_clamp2nearest(const std::vector<Eigen::Matrix<T, Eigen::Dynamic, D
 
   return ret;
 }
+template <typename T, std::size_t Dim>
+auto cell_neighbors(const Eigen::Vector<T, Dim> &query, const PeriodicCell<T, Dim> &cell,
+                    const PeriodicCellTree<T, Dim> *cached, size_t k) {
+  const auto neighbors = k_nearest_periodic_cell_impl<T, Dim>(query, cell, cached, k);
+  Eigen::Matrix<T, Eigen::Dynamic, Dim> result(neighbors.size(), Dim);
+  std::transform(neighbors.begin(), neighbors.end(), result.rowwise().begin(),
+                 [](const auto &entry) {
+                   return entry.first->source->point.transpose().eval();
+                 });
+  return result;
+}
+
+template <typename T, std::size_t Dim>
+void bind_cell_operations(py::module_ &m) {
+  using Tree = typename KDNode<T, Dim>::Ptr;
+  using Vector = typename KDNode<T, Dim>::Type;
+  using Points = Eigen::Matrix<T, Eigen::Dynamic, Dim>;
+  using Cell = PeriodicCell<T, Dim>;
+  using Matrix = typename Cell::Matrix;
+
+  m.def("_k_nearest_cell", [](const Tree &tree, const Vector &query, const Matrix &matrix, size_t k) {
+    if (!query.allFinite()) {
+      throw std::invalid_argument("Query coordinates must be finite");
+    }
+    const Cell cell(matrix);
+    const auto *cached = k != 0 ? periodic_cell_tree<T, Dim>(tree, cell) : nullptr;
+    return cell_neighbors<T, Dim>(query, cell, cached, k);
+  });
+  m.def("_v_k_nearest_cell",
+        [](const Tree &tree, const Points &queries, const Matrix &matrix, size_t k) {
+          const Cell cell(matrix);
+          if (!queries.allFinite()) {
+            throw std::invalid_argument("Query coordinates must be finite");
+          }
+          std::vector<Points> result;
+          result.reserve(queries.rows());
+          const auto *cached =
+              k != 0 && queries.rows() != 0 ? periodic_cell_tree<T, Dim>(tree, cell) : nullptr;
+          for (const auto &query : queries.rowwise()) {
+            result.push_back(cell_neighbors<T, Dim>(query.transpose(), cell, cached, k));
+          }
+          return result;
+        });
+
+  const auto clamp_to_nearest = [](const Points &points, const Vector &query, const Cell &cell) {
+    if (!points.allFinite()) {
+      throw std::invalid_argument("Point coordinates must be finite");
+    }
+    Points result(points.rows(), Dim);
+    for (Eigen::Index row = 0; row < points.rows(); ++row) {
+      result.row(row) = (query + cell.nearest_delta(points.row(row).transpose() - query)).transpose();
+    }
+    return result;
+  };
+  m.def("_clamp2nearest_cell",
+        [clamp_to_nearest](const Points &points, const Vector &query, const Matrix &matrix) {
+          if (!query.allFinite()) {
+            throw std::invalid_argument("Query coordinates must be finite");
+          }
+          return clamp_to_nearest(points, query, Cell(matrix));
+        });
+  m.def("_v_clamp2nearest_cell",
+        [clamp_to_nearest](const std::vector<Points> &points_list, const Vector &query,
+                           const Matrix &matrix) {
+          const Cell cell(matrix);
+          if (!query.allFinite()) {
+            throw std::invalid_argument("Query coordinates must be finite");
+          }
+          std::vector<Points> result;
+          result.reserve(points_list.size());
+          for (const auto &points : points_list) {
+            result.push_back(clamp_to_nearest(points, query, cell));
+          }
+          return result;
+        });
+  m.def("_clamp2periodic_cell", [](const Points &points, const Matrix &matrix, const Vector &origin) {
+    const Cell cell(matrix);
+    if (!points.allFinite() || !origin.allFinite()) {
+      throw std::invalid_argument("Point and origin coordinates must be finite");
+    }
+    Points result(points.rows(), Dim);
+    for (Eigen::Index row = 0; row < points.rows(); ++row) {
+      result.row(row) = (origin + cell.wrap(points.row(row).transpose() - origin)).transpose();
+    }
+    return result;
+  });
+}
+
 template <typename T, std::size_t Dim>
 auto empty_queries(const py::array_t<T> &queries) {
   if (queries.ndim() != 1 || queries.shape(0) != 0) {
@@ -309,6 +398,9 @@ PYBIND11_MODULE(arbol_kd, m) {
         py::arg("points"), py::arg("query"), py::arg("box"), py::return_value_policy::move);
   m.def("v_clamp2nearest", &arbol_kd::v_clamp2nearest<arbol_kd::f64, 3, arbol_kd::par_unseq>,
         py::arg("points_list"), py::arg("query"), py::arg("box"), py::return_value_policy::move);
+
+  arbol_kd::bind_cell_operations<arbol_kd::f64, 2>(m);
+  arbol_kd::bind_cell_operations<arbol_kd::f64, 3>(m);
 
   // Try the dimensioned Eigen overloads before accepting a bare empty batch.
   arbol_kd::bind_empty_batch_overloads<arbol_kd::f64, 2>(m);
