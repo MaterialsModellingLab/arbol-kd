@@ -23,10 +23,18 @@ class CMakeExtension(Extension):
 
 
 class CMakeBuild(build_ext):
+    def get_outputs(self) -> list[str]:
+        outputs = super().get_outputs()
+        backend = Path(self.get_ext_fullpath("arbol_kd._tbb_backend"))
+        if backend.is_file():
+            outputs.append(os.fspath(backend))
+        return outputs
+
     def build_extension(self, ext: CMakeExtension) -> None:
         # Must be in this form due to bug in .resolve() only fixed in Python 3.10+
         ext_fullpath = Path.cwd() / self.get_ext_fullpath(ext.name)
         extdir = ext_fullpath.parent.resolve()
+        Path(self.get_ext_fullpath("arbol_kd._tbb_backend")).unlink(missing_ok=True)
 
         # Using this requires trailing slash for auto-detection & inclusion of
         # auxiliary "native" libs

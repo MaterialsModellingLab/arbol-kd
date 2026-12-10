@@ -6,6 +6,9 @@ from collections.abc import Sequence
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+_tbb_interface: int
+def _set_tbb_backend(backend: object) -> None: ...
+
 class KDNode2D:
     def __init__(self) -> None: ...
     def __repr__(self, max_depth: int = 3) -> str: ...

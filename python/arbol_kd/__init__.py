@@ -1,6 +1,8 @@
 # Copyright (c) 2025 Materials Modelling Lab, The University of Tokyo
 # SPDX-License-Identifier: Apache-2.0
 
+from . import _backend as _backend
+from . import tbb as tbb
 from ._periodic import (
     clamp2nearest,
     clamp2periodic_cell,
@@ -26,6 +28,7 @@ __all__ = [
     "clamp2periodic_cell",
     "k_nearest",
     "k_nearest_periodic",
+    "tbb",
     "v_clamp2nearest",
     "v_k_nearest",
     "v_k_nearest_periodic",
