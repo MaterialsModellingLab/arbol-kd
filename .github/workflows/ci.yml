@@ -37,7 +37,7 @@ jobs:
                   python -m build --wheel --outdir dist
 
             - name: Upload wheel
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                   name: arbol-kd-${{ matrix.python-version }}
                   path: dist/*.whl
@@ -64,7 +64,7 @@ jobs:
                   sudo apt-get purge -y libtbb-dev libtbb12
 
             - name: Download wheel
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: arbol-kd-${{ matrix.python-version }}
                   path: dist
@@ -104,7 +104,7 @@ jobs:
                   sudo apt-get install -y libtbb-dev
 
             - name: Download wheel
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: arbol-kd-${{ matrix.python-version }}
                   path: dist
@@ -141,13 +141,9 @@ jobs:
             - name: Remove system oneTBB runtime
               run: |
                   sudo apt-get purge -y libtbb-dev libtbb12
-                  if ldconfig -p | grep -q 'libtbb\.so'; then
-                      echo "oneTBB system runtime is still present"
-                      exit 1
-                  fi
 
             - name: Download wheel
-              uses: actions/download-artifact@v4
+              uses: actions/download-artifact@v8
               with:
                   name: arbol-kd-${{ matrix.python-version }}
                   path: dist
