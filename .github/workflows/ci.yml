@@ -9,8 +9,8 @@ on:
             - main
 
 jobs:
-    test:
-        runs-on: ubuntu-latest
+    build:
+        runs-on: ubuntu-24.04
         strategy:
             fail-fast: false
             matrix:
@@ -31,14 +31,131 @@ jobs:
                       cmake \
                       ninja-build
 
-            - name: Install package
+            - name: Build wheel
               run: |
-                  python -m pip install --upgrade pip
-                  pip install .
+                  python -m pip install --upgrade pip build
+                  python -m build --wheel --outdir dist
 
-            - name: Install test dependencies
+            - name: Upload wheel
+              uses: actions/upload-artifact@v7
+              with:
+                  name: arbol-kd-${{ matrix.python-version }}
+                  path: dist/*.whl
+                  if-no-files-found: error
+
+    test_without_tbb:
+        needs: build
+        runs-on: ubuntu-24.04
+        strategy:
+            fail-fast: false
+            matrix:
+                python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+        steps:
+            - name: Checkout code
+              uses: actions/checkout@v7
+
+            - name: Set up Python ${{ matrix.python-version }}
+              uses: actions/setup-python@v7
+              with:
+                  python-version: ${{ matrix.python-version }}
+
+            - name: Remove system oneTBB runtime
               run: |
-                  pip install .[test]
+                  sudo apt-get purge -y libtbb-dev libtbb12
+
+            - name: Download wheel
+              uses: actions/download-artifact@v8
+              with:
+                  name: arbol-kd-${{ matrix.python-version }}
+                  path: dist
+
+            - name: Install wheel and test dependencies
+              run: |
+                  python -m pip install --upgrade pip pytest pytest-cov
+                  python -m pip install dist/*.whl
+
+            - name: Verify serial fallback
+              run: |
+                  python -c 'import arbol_kd as akd; assert not akd.tbb.is_available()'
+
+            - name: Run tests
+              run: |
+                  pytest tests --cov=arbol_kd --cov-report=term-missing
+
+    test_with_tbb:
+        needs: build
+        runs-on: ubuntu-24.04
+        strategy:
+            fail-fast: false
+            matrix:
+                python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+        steps:
+            - name: Checkout code
+              uses: actions/checkout@v7
+
+            - name: Set up Python ${{ matrix.python-version }}
+              uses: actions/setup-python@v7
+              with:
+                  python-version: ${{ matrix.python-version }}
+
+            - name: Install system oneTBB runtime
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y libtbb-dev
+
+            - name: Download wheel
+              uses: actions/download-artifact@v8
+              with:
+                  name: arbol-kd-${{ matrix.python-version }}
+                  path: dist
+
+            - name: Install wheel and test dependencies
+              run: |
+                  python -m pip install --upgrade pip pytest pytest-cov
+                  python -m pip install dist/*.whl
+
+            - name: Verify TBB backend
+              run: |
+                  python -c 'import arbol_kd as akd; assert akd.tbb.is_available()'
+
+            - name: Run tests
+              run: |
+                  pytest tests --cov=arbol_kd --cov-report=term-missing
+
+    test_with_pip_tbb:
+        needs: build
+        runs-on: ubuntu-24.04
+        strategy:
+            fail-fast: false
+            matrix:
+                python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+        steps:
+            - name: Checkout code
+              uses: actions/checkout@v7
+
+            - name: Set up Python ${{ matrix.python-version }}
+              uses: actions/setup-python@v7
+              with:
+                  python-version: ${{ matrix.python-version }}
+
+            - name: Remove system oneTBB runtime
+              run: |
+                  sudo apt-get purge -y libtbb-dev libtbb12
+
+            - name: Download wheel
+              uses: actions/download-artifact@v8
+              with:
+                  name: arbol-kd-${{ matrix.python-version }}
+                  path: dist
+
+            - name: Install pip oneTBB runtime and test dependencies
+              run: |
+                  python -m pip install --upgrade pip tbb pytest pytest-cov
+                  python -m pip install dist/*.whl
+
+            - name: Verify pip TBB backend
+              run: |
+                  python -c 'import arbol_kd as akd; assert akd.tbb.is_available()'
 
             - name: Run tests
               run: |

@@ -17,17 +17,28 @@
 - pybind11
 - CMake
 - Eigen3
-- TBB (Threading Building Blocks)
-
-### Optional Requirements
-- OneAPI DPC++ Library (OneDPL)
-  - for parallel execution (for MacOS users, it is required)
 
 ## Installation
 You can install arbol-kd using pip (after building the wheel):
 ```sh
 pip install git+https://github.com/m12watanabe1a/arbol-kd.git
 ```
+
+### Optional CPU parallelism
+
+On Linux and macOS, arbol-kd can use a compatible oneTBB runtime for batch
+operations. It first tries the system library search path, including any paths
+configured by a cluster module, then checks for a runtime installed by
+`pip install tbb` where that distribution provides a compatible wheel.
+If neither runtime can be loaded, arbol-kd uses serial execution with the same
+Python API.
+
+On Linux and macOS, CMake fetches oneTBB 2021.9 headers to build the parallel
+backend; this requires network access during the build. The oneTBB runtime is not
+built or bundled. At runtime, a library with interface version 12090 or newer
+must be available from the system or a pip-installed distribution; otherwise
+arbol-kd uses serial execution. Use `akd.tbb.is_available()` to check whether
+the parallel backend is active in the current process.
 
 ## Usage
 

@@ -1,3 +1,4 @@
+include CMakeLists.txt
 include README.md
 include python/arbol_kd/py.typed
 include python/arbol_kd/*.pyi

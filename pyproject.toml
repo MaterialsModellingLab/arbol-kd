@@ -20,6 +20,7 @@ packages = ["arbol_kd"]
 package-dir = { "" = "python" }
 
 [tool.setuptools_scm]
+fallback_version = "0.0.0"
 version_scheme = "post-release"
 local_scheme = "node-and-date"
 
