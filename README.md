@@ -21,7 +21,7 @@
 ## Installation
 You can install arbol-kd using pip (after building the wheel):
 ```sh
-pip install git+https://github.com/m12watanabe1a/arbol-kd.git
+pip install git+https://github.com/MaterialsModellingLab/arbol-kd.git
 ```
 
 ### Optional CPU parallelism
